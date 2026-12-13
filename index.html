@@ -137,7 +137,10 @@ color:var(--sub);font:inherit;font-size:16px;font-weight:700;cursor:pointer;
 /* ===== レスポンシブ対応（スマホ／タブレット／PC） =====
    スマホ（〜600px）は従来の1カラム表示のまま。
    画面幅に応じて自動で切り替わる。 */
-body{overflow-x:clip}
+/* 横スクロール防止。clipはスクロール容器を作らないので追従(sticky)を壊さない。
+   clip未対応の古いブラウザ向けにhiddenへフォールバックする */
+html,body{overflow-x:clip}
+@supports not (overflow:clip){html,body{overflow-x:hidden}}
 img{max-width:100%}
 .card,.thumbnav{scroll-margin-top:84px}
 .awk{aspect-ratio:1/1;flex:none}
@@ -837,7 +840,7 @@ padding:8px 0;border-bottom:1px solid var(--line)}
    スクロールで追従中（.is-stuck）は上方向にも背景色の覆いを伸ばし、
    追従箇所より上に流れていく部分が見えないようにする。 */
 .weapon-sticky::before{content:"";position:absolute;top:0;bottom:0;
-left:-100vw;right:-100vw;background:var(--bg);z-index:-1;pointer-events:none}
+left:50%;width:100vw;transform:translateX(-50%);background:var(--bg);z-index:-1;pointer-events:none}
 .weapon-sticky.is-stuck::before{top:-160px}
 #char-sticky-main[hidden]{display:none!important}
 .char-search input[type="search"]{height:40px;min-height:40px;padding:4px 12px;border-radius:6px}
@@ -979,7 +982,7 @@ padding-right:max(14px,calc((100vw - 1080px)/2))}
 .char-results-head{position:sticky;top:var(--char-sticky-h,124px);z-index:13;
 background:var(--bg);margin-top:2px;padding:7px 0 6px;border-bottom:1px solid var(--line)}
 .char-results-head::before{content:"";position:absolute;top:0;bottom:0;
-left:-100vw;right:-100vw;background:var(--bg);z-index:-1;pointer-events:none}
+left:50%;width:100vw;transform:translateX(-50%);background:var(--bg);z-index:-1;pointer-events:none}
 .char-results-head p{font-size:14.5px;white-space:nowrap}
 .char-sort-wrap{display:flex;align-items:center;gap:6px;flex:none}
 .char-sort-label{font-size:13px;font-weight:800;color:var(--sub)}
