@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>画像→プロンプト生成</title>
+<meta name="description" content="画像を読み込んで、画像生成用のプロンプトとネガティブプロンプトをタグ形式・文章形式で生成するツール。画像は端末内だけで処理されます。">
+<style>
+  :root{
+    --bg:#1b1a17; --panel:#24221e; --panel2:#2b2823; --border:#3d3931;
+    --text:#ece6d9; --muted:#a79d8c; --clay:#b57e52; --clay-dark:#8f623d;
+    --sage:#7d8b6a; --sage-dark:#62704f; --danger:#a85d52;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{margin:0; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+    line-height:1.6;}
+  main{max-width:760px; margin:0 auto; padding:20px 16px 48px;}
+  h1{font-size:22px; margin:4px 0 2px; letter-spacing:.02em;}
+  .sub{color:var(--muted); font-size:13px; margin:0 0 18px;}
+  #drop{
+    border:2px dashed var(--border); border-radius:16px; background:var(--panel);
+    min-height:300px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:18px; cursor:pointer; text-align:center; transition:border-color .15s, background .15s;
+  }
+  #drop.drag{border-color:var(--clay); background:var(--panel2);}
+  #drop .big{font-size:17px; font-weight:600;}
+  #drop .small{color:var(--muted); font-size:13px; margin-top:6px;}
+  #previews{display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:12px; width:100%;}
+  .thumb{position:relative; border-radius:12px; overflow:hidden; border:1px solid var(--border); background:#141311;}
+  .thumb img{width:100%; height:150px; object-fit:cover; display:block;}
+  .thumb .rm{position:absolute; top:6px; right:6px; width:30px; height:30px; border-radius:50%;
+    border:1px solid var(--border); background:rgba(20,19,17,.85); color:var(--text); font-size:16px; cursor:pointer;}
+  .thumb .no{position:absolute; left:6px; bottom:6px; background:rgba(20,19,17,.85); color:var(--text);
+    font-size:12px; padding:1px 8px; border-radius:999px;}
+  .buttons{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:16px 0 6px;}
+  .buttons button{
+    appearance:none; border:none; border-radius:14px; padding:16px 8px; font-size:17px; font-weight:700;
+    color:#f5efe3; cursor:pointer; font-family:inherit;
+  }
+  #btnTag{background:var(--clay);}
+  #btnTag:active{background:var(--clay-dark);}
+  #btnSentence{background:var(--sage);}
+  #btnSentence:active{background:var(--sage-dark);}
+  .buttons button:disabled{opacity:.45; cursor:default;}
+  #status{color:var(--muted); font-size:13px; min-height:22px; margin:8px 2px 0;}
+  #barWrap{height:8px; background:var(--panel2); border:1px solid var(--border); border-radius:999px; overflow:hidden; display:none; margin-top:6px;}
+  #bar{height:100%; width:0%; background:var(--clay); transition:width .2s;}
+  .out{margin-top:20px; background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:16px;}
+  .out h2{font-size:15px; margin:0 0 8px; display:flex; justify-content:space-between; align-items:center;}
+  .out textarea{
+    width:100%; min-height:150px; resize:vertical; border:1px solid var(--border); border-radius:10px;
+    background:#1e1c19; color:var(--text); padding:12px; font-size:14px; line-height:1.6; font-family:inherit;
+  }
+  .copy{appearance:none; border:1px solid var(--border); background:var(--panel2); color:var(--text);
+    border-radius:999px; padding:5px 14px; font-size:13px; cursor:pointer; font-family:inherit;}
+  .copy:active{background:var(--border);}
+  details{margin-top:20px; background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:14px 16px;}
+  summary{cursor:pointer; font-weight:600; font-size:14px;}
+  .chips{margin:10px 0 4px; display:flex; flex-wrap:wrap; gap:6px;}
+  .chip{background:var(--panel2); border:1px solid var(--border); border-radius:999px; padding:2px 10px; font-size:12px;}
+  .chip b{color:var(--muted); font-weight:400; margin-left:4px;}
+  .perimg{margin-top:14px;}
+  .perimg h3{font-size:13px; color:var(--muted); margin:0;}
+  .note{color:var(--muted); font-size:12.5px; margin-top:22px;}
+  .note li{margin:3px 0;}
+  .sens{display:flex; align-items:center; gap:10px; margin-top:12px; font-size:13px; color:var(--muted);}
+  .sens input{flex:1; accent-color:var(--clay);}
+  @media (max-width:480px){
+    #drop{min-height:240px;}
+    .buttons button{font-size:16px; padding:15px 4px;}
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>画像→プロンプト生成</h1>
+  <p class="sub">画像を読み込んで、プロンプトとネガティブプロンプトを生成します。キャラクター・人物・NSFW・グロテスク系の要素にも対応しています。</p>
+
+  <div id="drop" role="button" aria-label="画像を添付">
+    <div id="dropHint">
+      <div class="big">ここに画像を添付</div>
+      <div class="small">タップして選択 ／ ドラッグ＆ドロップ ／ 貼り付け<br>最大4枚まで</div>
+    </div>
+    <div id="previews"></div>
+  </div>
+  <input type="file" id="file" accept="image/*" multiple hidden>
+
+  <div class="buttons">
+    <button id="btnTag">タグで生成</button>
+    <button id="btnSentence">文章で生成</button>
+  </div>
+
+  <div class="sens">
+    <label for="sens">タグ感度</label>
+    <input type="range" id="sens" min="0.20" max="0.60" step="0.05" value="0.35">
+    <span id="sensVal">0.35</span>
+  </div>
+
+  <p id="status"></p>
+  <div id="barWrap"><div id="bar"></div></div>
+
+  <section class="out" id="outPrompt" hidden>
+    <h2>プロンプト <button class="copy" data-copy="promptText">コピー</button></h2>
+    <textarea id="promptText" readonly></textarea>
+  </section>
+  <section class="out" id="outNegative" hidden>
+    <h2>ネガティブプロンプト <button class="copy" data-copy="negativeText">コピー</button></h2>
+    <textarea id="negativeText" readonly></textarea>
+  </section>
+
+  <details id="detailBox" hidden>
+    <summary>読み取り詳細（画像ごとのタグ）</summary>
+    <div id="detailBody"></div>
+  </details>
+
+  <ul class="note">
+    <li>画像は外部に送信されず、この端末のブラウザ内だけで処理されます。</li>
+    <li>初回のみ解析モデル（約94MB）をダウンロードします。Wi-Fi環境を推奨します。2回目以降は端末内のキャッシュを使います。</li>
+    <li>複数枚添付した場合は、共通する要素を優先して1つのプロンプトにまとめます。</li>
+    <li>読み取りは自動判定のため、細部がずれることがあります。出力は編集して使ってください。</li>
+  </ul>
+</main>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const drop = $('drop'), fileInput = $('file'), previews = $('previews'), dropHint = $('dropHint');
+const statusEl = $('status'), barWrap = $('barWrap'), bar = $('bar');
+let images = []; // {file, url, bitmap}
+let busy = false;
+
+function setStatus(t){ statusEl.textContent = t; }
+function setProgress(ratio){
+  if(ratio == null){ barWrap.style.display='none'; bar.style.width='0%'; return; }
+  barWrap.style.display='block';
+  bar.style.width = Math.round(ratio*100) + '%';
+}
+
+async function addFiles(fileList){
+  const files = [...fileList].filter(f => f.type.startsWith('image/'));
+  if(!files.length) return;
+  for(const f of files){
+    if(images.length >= 4){ setStatus('添付できるのは4枚までです。'); break; }
+    const url = URL.createObjectURL(f);
+    try{
+      const bitmap = await createImageBitmap(f);
+      images.push({file:f, url, bitmap});
+    }catch(e){
+      // HEIC等、ブラウザが直接読めない形式は img 経由で試す
+      const img = new Image();
+      await new Promise((res, rej)=>{ img.onload=res; img.onerror=rej; img.src=url; });
+      images.push({file:f, url, bitmap:img});
+    }
+  }
+  renderPreviews();
+  if(images.length) setStatus(images.length + '枚添付中。下のボタンで生成できます。');
+}
+function renderPreviews(){
+  previews.innerHTML = '';
+  dropHint.style.display = images.length ? 'none' : 'block';
+  images.forEach((im, i)=>{
+    const d = document.createElement('div'); d.className='thumb';
+    const img = document.createElement('img'); img.src = im.url; img.alt = '添付画像' + (i+1);
+    const no = document.createElement('span'); no.className='no'; no.textContent = (i+1) + '枚目';
+    const rm = document.createElement('button'); rm.className='rm'; rm.textContent='×'; rm.title='削除';
+    rm.onclick = ev => { ev.stopPropagation(); URL.revokeObjectURL(im.url); images.splice(i,1); renderPreviews();
+      setStatus(images.length ? images.length + '枚添付中。' : ''); };
+    d.append(img, no, rm); previews.append(d);
+  });
+}
+drop.addEventListener('click', ()=> fileInput.click());
+fileInput.addEventListener('change', ()=>{ addFiles(fileInput.files); fileInput.value=''; });
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault(); drop.classList.add('drag');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault(); drop.classList.remove('drag');}));
+drop.addEventListener('drop', e=> addFiles(e.dataTransfer.files));
+window.addEventListener('paste', e=>{
+  const files=[...(e.clipboardData?.files||[])];
+  if(files.length) addFiles(files);
+});
+$('sens').addEventListener('input', e=> $('sensVal').textContent = Number(e.target.value).toFixed(2));
+
+document.querySelectorAll('.copy').forEach(btn=>{
+  btn.addEventListener('click', async ()=>{
+    const ta = $(btn.dataset.copy);
+    try{ await navigator.clipboard.writeText(ta.value); btn.textContent='コピーしました'; }
+    catch(e){ ta.select(); document.execCommand('copy'); btn.textContent='コピーしました'; }
+    setTimeout(()=>btn.textContent='コピー', 1600);
+  });
+});
+
+/* ---------- モデル読み込み ---------- */
+let session = null, tagRows = null, ort = null;
+
+async function loadTags(){
+  if(tagRows) return tagRows;
+  const text = await (await fetch('tags.csv')).text();
+  const lines = text.trim().split('\n').slice(1);
+  tagRows = lines.map(l=>{
+    const parts = l.split(',');
+    return { name: parts[1], category: Number(parts[2]) };
+  });
+  return tagRows;
+}
+
+async function fetchModelBytes(){
+  const manifest = await (await fetch('model/manifest.json')).json();
+  const cacheName = 'prompt-tool-model-v1';
+  const cacheKey = location.origin + location.pathname + 'model/' + manifest.version;
+  let cache = null;
+  try{ cache = await caches.open(cacheName); }catch(e){}
+  if(cache){
+    const hit = await cache.match(cacheKey);
+    if(hit){ setStatus('キャッシュ済みモデルを読み込んでいます…'); return new Uint8Array(await hit.arrayBuffer()); }
+  }
+  setStatus('初回モデルをダウンロードしています（約94MB）…');
+  const parts = [];
+  let done = 0;
+  for(const name of manifest.chunks){
+    const b64 = await (await fetch('model/' + name)).text();
+    const bin = atob(b64.trim());
+    const bytes = new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+    parts.push(bytes); done += bytes.length;
+    setProgress(done / manifest.gzip_bytes);
+    setStatus('初回モデルをダウンロードしています… ' + Math.round(done/manifest.gzip_bytes*100) + '%');
+  }
+  const gz = new Uint8Array(done);
+  let off = 0; for(const p of parts){ gz.set(p, off); off += p.length; }
+  setStatus('モデルを展開しています…');
+  let modelBytes;
+  if('DecompressionStream' in window){
+    const stream = new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'));
+    modelBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  }else{
+    const pako = await import('https://cdn.jsdelivr.net/npm/pako@2.1.0/+esm');
+    modelBytes = pako.ungzip(gz);
+  }
+  if(cache){
+    try{ await cache.put(cacheKey, new Response(modelBytes.slice().buffer)); }catch(e){}
+  }
+  setProgress(null);
+  return modelBytes;
+}
+
+async function loadSession(){
+  if(session) return session;
+  setStatus('解析エンジンを準備しています…');
+  const cdns = [
+    'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/',
+    'https://unpkg.com/onnxruntime-web@1.22.0/dist/',
+  ];
+  let lastErr = null;
+  for(const base of cdns){
+    try{
+      ort = await import(base + 'ort.all.min.mjs');
+      ort.env.wasm.wasmPaths = base;
+      lastErr = null; break;
+    }catch(e){ lastErr = e; }
+  }
+  if(lastErr) throw lastErr;
+  ort.env.wasm.numThreads = 1;
+  const modelBytes = await fetchModelBytes();
+  const providers = [];
+  if('gpu' in navigator) providers.push('webgpu');
+  providers.push('wasm');
+  try{
+    session = await ort.InferenceSession.create(modelBytes, { executionProviders: providers });
+  }catch(e){
+    session = await ort.InferenceSession.create(modelBytes, { executionProviders: ['wasm'] });
+  }
+  return session;
+}
+
+/* ---------- 画像前処理・推論 ---------- */
+function preprocess(bitmap){
+  const S = 448;
+  const canvas = document.createElement('canvas'); canvas.width = S; canvas.height = S;
+  const ctx = canvas.getContext('2d', { willReadFrequently:true });
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,S,S);
+  const w = bitmap.width, h = bitmap.height;
+  const scale = S / Math.max(w,h);
+  const dw = Math.round(w*scale), dh = Math.round(h*scale);
+  ctx.drawImage(bitmap, Math.round((S-dw)/2), Math.round((S-dh)/2), dw, dh);
+  const data = ctx.getImageData(0,0,S,S).data;
+  const input = new Float32Array(S*S*3);
+  for(let i=0, j=0; i<data.length; i+=4, j+=3){
+    input[j]   = data[i+2]; // B
+    input[j+1] = data[i+1]; // G
+    input[j+2] = data[i];   // R
+  }
+  return input;
+}
+
+async function analyzeOne(bitmap, threshold){
+  const sess = await loadSession();
+  const tags = await loadTags();
+  const input = preprocess(bitmap);
+  const tensor = new ort.Tensor('float32', input, [1,448,448,3]);
+  const out = await sess.run({ input: tensor });
+  const scores = out.output.data;
+  const rating = [], character = [], general = [];
+  for(let i=0;i<tags.length;i++){
+    const s = scores[i], t = tags[i];
+    if(t.category === 9) rating.push({name:t.name, score:s});
+    else if(t.category === 4){ if(s >= 0.75) character.push({name:t.name, score:s}); }
+    else if(s >= threshold) general.push({name:t.name, score:s});
+  }
+  rating.sort((a,b)=>b.score-a.score);
+  character.sort((a,b)=>b.score-a.score);
+  general.sort((a,b)=>b.score-a.score);
+  return { rating: rating[0], ratingAll: rating, character, general };
+}
+
+/* ---------- プロンプト組み立て ---------- */
+const EXCLUDE = new Set(['blurry','lowres','jpeg_artifacts','watermark','signature','text','english_text','chinese_text','japanese_text','korean_text','speech_bubble','commentary','artist_name','username','logo',' QR_code'.trim().toLowerCase()]);
+const SEXUAL = new Set(['sex','penis','pussy','nipples','nude','completely_nude','oral','vaginal','anal','fellatio','cunnilingus','paizuri','masturbation','cum','ejaculation','semen','pussy_juice','erection','testicles','anus','clitoris','labia','bondage','bdsm','tentacles','rape','after_sex','sex_toy','dildo','vibrator','condom','sweat','saliva']);
+const MINOR = new Set(['loli','shota','child','toddler','baby','aged_down','childlike']);
+const GORE = new Set(['blood','guro','intestines','amputee','wound','injury','corpse','death','torture','organs','decapitation','severed_head','severed_limb','exposed_brain','skull','skeleton','zombie','disembowelment','gore','blood_on_face','blood_on_hands','blood_splatter','bloody','scar','bruise','broken_bone','eye_trauma','burn','stabbing','gunshot_wound']);
+
+function mergeResults(results){
+  const map = new Map();
+  results.forEach(r=>{
+    const seen = new Set();
+    [...r.character, ...r.general].forEach(t=>{
+      if(EXCLUDE.has(t.name)) return;
+      if(seen.has(t.name)) return; seen.add(t.name);
+      const cur = map.get(t.name) || {name:t.name, count:0, max:0, sum:0, character:false};
+      cur.count++; cur.max = Math.max(cur.max, t.score); cur.sum += t.score;
+      if(r.character.some(c=>c.name===t.name)) cur.character = true;
+      map.set(t.name, cur);
+    });
+  });
+  const merged = [...map.values()].map(t=>({...t, avg:t.sum/t.count,
+    weight: t.count*2 + t.max + (t.character?1.5:0)}));
+  merged.sort((a,b)=> b.weight - a.weight);
+  // rating: 最も強い（explicit寄り）ものを採用
+  const order = {general:0, sensitive:1, questionable:2, explicit:3};
+  let rating = results[0].rating;
+  results.forEach(r=>{ if(order[r.rating.name] > order[rating.name]) rating = r.rating; });
+  return { tags: merged, rating };
+}
+
+function guardMinor(tags, rating){
+  const minor = tags.some(t=>MINOR.has(t.name) && t.max>=0.5);
+  if(!minor) return {tags, rating, guarded:false};
+  const sexual = tags.some(t=>SEXUAL.has(t.name)) || rating.name==='explicit' || rating.name==='questionable';
+  if(!sexual) return {tags, rating, guarded:false};
+  return { tags: tags.filter(t=>!SEXUAL.has(t.name)),
+           rating: {name:'general', score:rating.score}, guarded:true };
+}
+
+const PHRASE = {
+  '1girl':'a girl','1boy':'a boy','2girls':'two girls','2boys':'two boys','multiple_girls':'multiple girls',
+  'multiple_boys':'multiple boys','1other':'a character','no_humans':'a scene with no people','solo':'alone',
+  'looking_at_viewer':'looking at the viewer','looking_away':'looking away','looking_to_the_side':'looking to the side',
+  'full_body':'full body','upper_body':'upper body','cowboy_shot':'from the thighs up','close-up':'close-up',
+  'portrait':'portrait','standing':'standing','sitting':'sitting','lying':'lying down','walking':'walking',
+  'running':'running','kneeling':'kneeling','squatting':'squatting','on_bed':'on a bed','outdoors':'outdoors',
+  'indoors':'indoors','white_background':'a plain white background','simple_background':'a simple background',
+  'smile':'smiling','open_mouth':'with an open mouth','closed_eyes':'with closed eyes','blush':'blushing',
+  'tears':'with tears','crying':'crying','angry':'angry','serious':'with a serious expression',
+  'cat_ears':'cat ears','dog_ears':'dog ears','fox_ears':'fox ears','bunny_ears':'bunny ears','horns':'horns',
+  'demon_horns':'demon horns','wings':'wings','demon_wings':'demon wings','angel_wings':'angel wings',
+  'tail':'a tail','cat_tail':'a cat tail','elf':'an elf','demon_girl':'a demon girl','angel':'an angel',
+  'vampire':'a vampire','witch':'a witch','maid':'a maid','nurse':'a nurse','nun':'a nun',
+  'school_uniform':'a school uniform','maid_outfit':'a maid outfit','swimsuit':'a swimsuit','bikini':'a bikini',
+  'dress':'a dress','skirt':'a skirt','shorts':'shorts','jacket':'a jacket','hoodie':'a hoodie','sweater':'a sweater',
+  'turtleneck':'a turtleneck','shirt':'a shirt','crop_top':'a crop top','lingerie':'lingerie','underwear':'underwear',
+  'panties':'panties','bra':'a bra','thighhighs':'thighhigh stockings','pantyhose':'pantyhose','socks':'socks',
+  'shoes':'shoes','sneakers':'sneakers','boots':'boots','gloves':'gloves','hat':'a hat','ribbon':'a ribbon',
+  'hair_bow':'a hair bow','hair_ornament':'a hair ornament','glasses':'glasses','sunglasses':'sunglasses',
+  'headphones':'headphones','earrings':'earrings','necklace':'a necklace','choker':'a choker','collar':'a collar',
+  'cleavage':'cleavage','large_breasts':'large breasts','medium_breasts':'medium breasts','small_breasts':'small breasts',
+  'flat_chest':'a flat chest','navel':'a visible navel','midriff':'a bare midriff','bare_shoulders':'bare shoulders',
+  'off_shoulder':'off-shoulder clothing','thighs':'bare thighs','ass':'buttocks','from_behind':'seen from behind',
+  'from_side':'seen from the side','from_above':'seen from above','from_below':'seen from below',
+  'night':'at night','day':'in the daytime','sunset':'at sunset','rain':'in the rain','snow':'in the snow',
+  'beach':'at the beach','ocean':'by the ocean','forest':'in a forest','city':'in a city','street':'on a street',
+  'bedroom':'in a bedroom','classroom':'in a classroom','cafe':'in a cafe','school':'at school','garden':'in a garden',
+  'blood':'blood','guro':'graphic gore','intestines':'exposed intestines','amputee':'an amputee','wound':'wounds',
+  'injury':'injuries','corpse':'a corpse','death':'death','torture':'torture','organs':'exposed organs',
+  'decapitation':'decapitation','severed_head':'a severed head','severed_limb':'a severed limb',
+  'exposed_brain':'an exposed brain','skull':'a skull','skeleton':'a skeleton','zombie':'a zombie',
+  'blood_splatter':'splattered blood','bloody':'covered in blood','scar':'scars','bruise':'bruises',
+  'nude':'nude','completely_nude':'completely nude','nipples':'visible nipples','sex':'having sex',
+  'bondage':'bondage','bdsm':'BDSM elements','tentacles':'tentacles','sweat':'sweating','saliva':'saliva',
+  'realistic':'realistic','photorealistic':'photorealistic','3d':'3D rendered','watercolor_\(medium\)':'watercolor',
+  'monochrome':'monochrome','greyscale':'greyscale','dark':'a dark atmosphere','horror_\(theme\)':'a horror theme',
+};
+function phrase(name){
+  if(PHRASE[name]) return PHRASE[name];
+  return name.replace(/_\(.*?\)/g,'').replace(/_/g,' ');
+}
+const HAIR_COLORS = ['black_hair','blonde_hair','brown_hair','red_hair','pink_hair','blue_hair','green_hair','purple_hair','white_hair','grey_hair','silver_hair','orange_hair','aqua_hair','multicolored_hair','two-tone_hair','gradient_hair','colored_inner_hair','streaked_hair'];
+const HAIR_STYLES = ['long_hair','short_hair','medium_hair','very_long_hair','twintails','ponytail','side_ponytail','braid','twin_braids','bun','double_bun','bob_cut','hime_cut','ahoge','hair_between_eyes','sidelocks','bangs','blunt_bangs','parted_bangs','messy_hair','wavy_hair','curly_hair','straight_hair','drill_hair','low_twintails','high_ponytail','one_side_up','two_side_up'];
+const EYES = ['red_eyes','blue_eyes','green_eyes','brown_eyes','purple_eyes','yellow_eyes','pink_eyes','grey_eyes','aqua_eyes','orange_eyes','black_eyes','heterochromia','multicolored_eyes','heart-shaped_pupils','symbol-shaped_pupils','star-shaped_pupils','empty_eyes','glowing_eyes'];
+
+function buildTagPrompt(tags, rating){
+  const names = tags.slice(0, 50).map(t=>t.name.replace(/_/g,' '));
+  return ['masterpiece','best quality','ultra-detailed', 'rating: ' + rating.name, ...names].join(', ');
+}
+
+function buildSentencePrompt(tags, rating){
+  const names = new Set(tags.map(t=>t.name));
+  const pick = list => list.filter(n=>names.has(n));
+  const realistic = names.has('realistic') || names.has('photorealistic') || names.has('photo_(medium)');
+  const is3d = names.has('3d');
+  const medium = realistic ? 'A photorealistic image' : is3d ? 'A 3D-rendered image' : 'An anime illustration';
+  const subjectTag = ['2girls','2boys','multiple_girls','multiple_boys','1girl','1boy','1other','no_humans'].find(n=>names.has(n));
+  const subject = subjectTag ? phrase(subjectTag) : 'a character';
+  const chars = tags.filter(t=>t.character).map(t=>phrase(t.name));
+  let s = medium + ' of ' + (chars.length ? chars.join(' and ') + ', ' : '') + subject;
+  const hair = [...pick(HAIR_COLORS).slice(0,2), ...pick(HAIR_STYLES).slice(0,3)].map(phrase);
+  const eyes = pick(EYES).slice(0, names.has('heterochromia') ? 2 : 1).map(phrase);
+  if(hair.length || eyes.length){
+    const parts = [];
+    if(hair.length) parts.push(hair.join(', '));
+    if(eyes.length) parts.push(eyes.join(' and '));
+    s += ' with ' + parts.join(' and ');
+  }
+  const used = new Set([subjectTag, ...HAIR_COLORS, ...HAIR_STYLES, ...EYES,
+    'solo','realistic','photorealistic','photo_(medium)','3d','virtual_youtuber']);
+  tags.filter(t=>t.character).forEach(t=>used.add(t.name));
+  const rest = tags.map(t=>t.name).filter(n=>!used.has(n)).slice(0, 28).map(phrase);
+  if(rest.length) s += ', ' + rest.join(', ');
+  if(rating.name === 'explicit') s += ', explicit adult content';
+  else if(rating.name === 'questionable') s += ', sexually suggestive';
+  else if(rating.name === 'sensitive') s += ', slightly suggestive';
+  s += '. Highly detailed, sharp focus, detailed background.';
+  return s;
+}
+
+function buildNegative(tags, rating){
+  const names = new Set(tags.map(t=>t.name));
+  const neg = ['worst quality','low quality','lowres','blurry','jpeg artifacts','watermark','signature','text','logo',
+    'bad anatomy','bad hands','missing fingers','extra fingers','extra limbs','deformed','mutated','duplicate','cropped','out of frame'];
+  const gore = [...names].some(n=>GORE.has(n));
+  if(rating.name === 'general') neg.push('nsfw','nude','naked','explicit','sexual content');
+  if(rating.name === 'sensitive' && !names.has('nude')) neg.push('explicit','nude','sex');
+  if(rating.name === 'questionable' || rating.name === 'explicit')
+    neg.push('censored','mosaic censoring','bar censor','covered nipples');
+  if(gore) neg.push('bloodless','clean','uninjured','healed');
+  else neg.push('gore','blood','wound','injury');
+  if(tags.some(t=>t.character)) neg.push('different character','wrong hairstyle','wrong eye color','wrong outfit');
+  const realistic = names.has('realistic') || names.has('photorealistic') || names.has('photo_(medium)');
+  if(realistic) neg.push('anime','cartoon','illustration','cgi','3d render');
+  else if(!names.has('3d')) neg.push('photorealistic','realistic','photo','3d render');
+  return [...new Set(neg)].join(', ');
+}
+
+/* ---------- 生成 ---------- */
+async function generate(mode){
+  if(busy) return;
+  if(!images.length){ setStatus('先に画像を添付してください。'); return; }
+  busy = true;
+  $('btnTag').disabled = true; $('btnSentence').disabled = true;
+  try{
+    const threshold = Number($('sens').value);
+    const results = [];
+    for(let i=0;i<images.length;i++){
+      const im = images[i];
+      if(im.cache && im.cache.threshold === threshold){
+        results.push(im.cache.result);
+        continue;
+      }
+      setStatus('画像を読み込んでいます…（' + (i+1) + '/' + images.length + '枚目）');
+      setProgress(i / images.length);
+      const result = await analyzeOne(im.bitmap, threshold);
+      im.cache = { threshold, result };
+      results.push(result);
+    }
+    setProgress(1);
+    let {tags, rating} = mergeResults(results);
+    const guarded = guardMinor(tags, rating);
+    tags = guarded.tags; rating = guarded.rating;
+
+    const prompt = mode === 'tag' ? buildTagPrompt(tags, rating) : buildSentencePrompt(tags, rating);
+    $('promptText').value = prompt;
+    $('negativeText').value = buildNegative(tags, rating);
+    $('outPrompt').hidden = false;
+    $('outNegative').hidden = false;
+
+    const body = $('detailBody'); body.innerHTML = '';
+    results.forEach((r,i)=>{
+      const div = document.createElement('div'); div.className='perimg';
+      const h = document.createElement('h3');
+      h.textContent = (i+1) + '枚目 ／ 判定: ' + r.rating.name + '（' + Math.round(r.rating.score*100) + '%）';
+      div.append(h);
+      const chips = document.createElement('div'); chips.className='chips';
+      [...r.character, ...r.general].slice(0,60).forEach(t=>{
+        const c = document.createElement('span'); c.className='chip';
+        c.textContent = t.name;
+        const b = document.createElement('b'); b.textContent = Math.round(t.score*100) + '%';
+        c.append(b); chips.append(c);
+      });
+      if(!chips.children.length) chips.textContent = 'タグが検出されませんでした。感度を上げてみてください。';
+      div.append(chips); body.append(div);
+    });
+    $('detailBox').hidden = false;
+    setStatus('生成しました。' + (guarded.guarded ? '（未成年を示す要素と性的要素が重なったため、性的タグは除外しています）' : ''));
+    $('outPrompt').scrollIntoView({behavior:'smooth', block:'start'});
+  }catch(e){
+    console.error(e);
+    setStatus('読み込みに失敗しました。通信環境を確認して、もう一度試してください。（' + (e.message || e) + '）');
+  }finally{
+    busy = false;
+    $('btnTag').disabled = false; $('btnSentence').disabled = false;
+    setTimeout(()=>setProgress(null), 600);
+  }
+}
+$('btnTag').addEventListener('click', ()=>generate('tag'));
+$('btnSentence').addEventListener('click', ()=>generate('sentence'));
+</script>
+</body>
+</html>
