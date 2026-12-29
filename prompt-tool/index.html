@@ -116,7 +116,7 @@
 
   <ul class="note">
     <li>画像は外部に送信されず、この端末のブラウザ内だけで処理されます。</li>
-    <li>初回のみ解析モデル（約94MB）をダウンロードします。Wi-Fi環境を推奨します。2回目以降は端末内のキャッシュを使います。</li>
+    <li>初回のみ解析モデル（約100MB）をダウンロードします。Wi-Fi環境を推奨します。2回目以降は端末内のキャッシュを使います。</li>
     <li>複数枚添付した場合は、共通する要素を優先して1つのプロンプトにまとめます。</li>
     <li>読み取りは自動判定のため、細部がずれることがあります。出力は編集して使ってください。</li>
   </ul>
@@ -203,38 +203,31 @@ async function loadTags(){
 }
 
 async function fetchModelBytes(){
-  const manifest = await (await fetch('model/manifest.json')).json();
-  const cacheName = 'prompt-tool-model-v1';
-  const cacheKey = location.origin + location.pathname + 'model/' + manifest.version;
+  const MODEL_URL = 'https://huggingface.co/olduvai-jp/wd-convnext-tagger-v3-int8-storage/resolve/main/model.onnx';
+  const MODEL_BYTES = 100071165;
+  const cacheName = 'prompt-tool-model-v2';
+  const cacheKey = location.origin + location.pathname + 'model/wd-convnext-tagger-v3-int8';
   let cache = null;
   try{ cache = await caches.open(cacheName); }catch(e){}
   if(cache){
     const hit = await cache.match(cacheKey);
     if(hit){ setStatus('キャッシュ済みモデルを読み込んでいます…'); return new Uint8Array(await hit.arrayBuffer()); }
   }
-  setStatus('初回モデルをダウンロードしています（約94MB）…');
+  setStatus('初回モデルをダウンロードしています（約100MB）…');
+  const res = await fetch(MODEL_URL);
+  if(!res.ok) throw new Error('モデル取得に失敗しました（HTTP ' + res.status + '）');
+  const reader = res.body.getReader();
   const parts = [];
   let done = 0;
-  for(const name of manifest.chunks){
-    const b64 = await (await fetch('model/' + name)).text();
-    const bin = atob(b64.trim());
-    const bytes = new Uint8Array(bin.length);
-    for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
-    parts.push(bytes); done += bytes.length;
-    setProgress(done / manifest.gzip_bytes);
-    setStatus('初回モデルをダウンロードしています… ' + Math.round(done/manifest.gzip_bytes*100) + '%');
+  for(;;){
+    const {done: finished, value} = await reader.read();
+    if(finished) break;
+    parts.push(value); done += value.length;
+    setProgress(Math.min(done / MODEL_BYTES, 1));
+    setStatus('初回モデルをダウンロードしています… ' + Math.min(Math.round(done/MODEL_BYTES*100),100) + '%');
   }
-  const gz = new Uint8Array(done);
-  let off = 0; for(const p of parts){ gz.set(p, off); off += p.length; }
-  setStatus('モデルを展開しています…');
-  let modelBytes;
-  if('DecompressionStream' in window){
-    const stream = new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'));
-    modelBytes = new Uint8Array(await new Response(stream).arrayBuffer());
-  }else{
-    const pako = await import('https://cdn.jsdelivr.net/npm/pako@2.1.0/+esm');
-    modelBytes = pako.ungzip(gz);
-  }
+  const modelBytes = new Uint8Array(done);
+  let off = 0; for(const part of parts){ modelBytes.set(part, off); off += part.length; }
   if(cache){
     try{ await cache.put(cacheKey, new Response(modelBytes.slice().buffer)); }catch(e){}
   }
